@@ -4,7 +4,7 @@
     <meta name="description" content="Pilot your plane through 3D skies! Dodge obstacles, avoid clouds and birds! Play free in your browser on a2.games, no download.">
     <link rel="canonical" href="https://a2.games/games/flight-simulator">
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>3D Flight Simulator | A2.games</title>
   <link rel="icon" type="image/x-icon" href="/images/favicons/flight.png">
   <style>
@@ -231,6 +231,34 @@
     .dpad-btn:active { background: rgba(255,255,255,0.5); }
     .dpad-empty { background: none !important; border: none !important; pointer-events: none; }
 
+
+    /* ── Touch gesture controls ───────────────────────────────────────────── */
+    html, body { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    body.touch #touchControls { display: none !important; }   /* no on-screen arrow keys on touch devices */
+    #pauseBtn {
+      display: none; position: absolute; top: 20px; right: 116px; z-index: 10;
+      width: 42px; height: 42px; border: none; border-radius: 5px;
+      background: rgba(0,0,0,0.45); color: white; font-size: 18px; line-height: 1;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body.touch.in-game #pauseBtn { display: block; }
+    #resumeBtn { display: none; }
+    body.touch #resumeBtn { display: inline-flex; }
+    #touchHint {
+      position: absolute; left: 50%; top: 24%; transform: translateX(-50%);
+      z-index: 60; pointer-events: none; text-align: center; color: white;
+      background: rgba(0,0,0,0.68); border: 2px solid rgba(255,255,255,0.35);
+      border-radius: 14px; padding: 14px 20px; max-width: 88%;
+      font-size: 17px; line-height: 1.5; text-shadow: 1px 1px 3px rgba(0,0,0,0.8);
+      opacity: 0; transition: opacity 0.4s ease;
+    }
+    #touchHint.show { opacity: 1; }
+    #touchHint b { color: #4CAF50; }
+    #touchHint .hint-icon { font-size: 30px; display: block; margin-bottom: 4px; }
+    .touch-only { display: none; }
+    body.touch .touch-only { display: block; }
+    body.touch .no-touch { display: none; }
+
     @media (max-width: 768px) {
       #startScreen h1 { font-size: 30px; }
       #startScreen    { padding: 28px 18px; }
@@ -290,7 +318,8 @@
   <div id="startScreen" class="overlay">
     <h1>✈️ 3D Flight Simulator</h1>
     <p><strong>Fly through the rings to score!</strong></p>
-    <p>⬆️⬇️⬅️➡️ &nbsp;Arrow keys (or D-pad on mobile)</p>
+    <p class="no-touch">⬆️⬇️⬅️➡️ &nbsp;Arrow keys (or D-pad on mobile)</p>
+    <p class="touch-only">👆 <strong>Drag</strong> anywhere to steer &nbsp;|&nbsp; <strong>Double-tap</strong> = barrel roll</p>
     <p>💥 Hit the ring frame = lose a life &nbsp;|&nbsp; 🟠 Going around = no score</p>
     <p>🔥 Chain rings for ×2 / ×3 / ×4 combo &nbsp;|&nbsp; 🚀 Speed up every 5 rings</p>
     <p>🔵 Blue rings move — watch out! &nbsp;|&nbsp; 🌟 Gold rings = 3 pts + slow speed</p>
@@ -327,6 +356,7 @@
     <span style="font-size:20px; display:block; margin:12px 0;">
       Press <strong>Esc</strong> to resume
     </span>
+    <button class="btn-ghost" id="resumeBtn">▶ Resume</button><br>
     <button class="btn-ghost" id="settingsBtnPause">⚙️ Settings</button><br>
     <button class="btn-ghost" id="exitToMenuBtn" style="margin-top:8px;">🏠 Exit to Menu</button>
   </div>
@@ -388,9 +418,12 @@
     <button class="button" id="closeSettings">Done</button>
   </div>
 
-  <div id="instructions">Fly through rings · Chain for combo · Double-tap ← → = barrel roll · Esc = pause</div>
+  <div id="instructions"><span class="no-touch">Fly through rings · Chain for combo · Double-tap ← → = barrel roll · Esc = pause</span><span class="touch-only">Drag = steer · Double-tap = barrel roll · Two-finger tap = pause</span></div>
 
-  <!-- Mobile D-pad -->
+  <button id="pauseBtn" aria-label="Pause">⏸</button>
+  <div id="touchHint"><span class="hint-icon">👆</span><b>Drag</b> to steer · <b>double-tap</b> for a barrel roll<br><span style="font-size:14px;opacity:.8">Two-finger tap = pause</span></div>
+
+  <!-- D-pad (desktop only; hidden on touch devices) -->
   <div id="touchControls">
     <div class="dpad">
       <div class="dpad-btn dpad-empty"></div>
@@ -1114,6 +1147,7 @@
       }
     }
     function setupTouchControls() {
+      // Legacy on-screen D-pad (only visible on non-touch devices; mouse users can still click it)
       [['btnUp','ArrowUp'],['btnDown','ArrowDown'],['btnLeft','ArrowLeft'],['btnRight','ArrowRight']]
         .forEach(([id, key]) => {
           const btn = document.getElementById(id);
@@ -1125,6 +1159,107 @@
           btn.addEventListener('mousedown', () => keysDown[key] = true);
           btn.addEventListener('mouseup',   () => keysDown[key] = false);
         });
+
+      // ── Gesture controls ──────────────────────────────────────────────────
+      // Drag (relative, anywhere on screen) = steer: the plane follows the finger
+      // continuously. Double-tap = barrel roll (left/right half = roll direction).
+      // Two-finger tap = pause. The first finger on screen steers; extra fingers are ignored.
+      const body = document.body;
+      const mq = window.matchMedia ? window.matchMedia('(any-pointer: coarse)') : null;
+      if ((mq && mq.matches) || navigator.maxTouchPoints > 0) body.classList.add('touch');
+
+      const T = touchSteer;
+      const isUI = el => el && el.closest && el.closest('button, a, .overlay, .btn-ghost, .seg-control');
+      const resumeBtn = document.getElementById('resumeBtn');
+      resumeBtn.addEventListener('click', () => { if (gameState === 'paused') resumeGame(); });
+      document.getElementById('pauseBtn').addEventListener('click', () => { if (gameState === 'playing') pauseGame(); });
+
+      document.addEventListener('touchstart', e => {
+        body.classList.add('touch');                       // first real touch → switch to gesture mode
+        if (isUI(e.target)) return;                        // let buttons/overlays work normally
+        e.preventDefault();                                // no scroll / zoom / long-press
+        if (gameState !== 'playing') return;
+        if (e.touches.length >= 2 && !T.twoFinger) {       // second finger down: possible two-finger tap
+          T.twoFinger = { t: Date.now(), moved: false };
+          return;
+        }
+        if (T.id !== null) return;
+        const t = e.changedTouches[0];
+        T.id = t.identifier; T.lastX = T.startX = t.clientX; T.lastY = T.startY = t.clientY;
+        T.startT = Date.now(); T.moved = 0; T.active = true;
+        T.tx = plane.position.x; T.ty = plane.position.y;  // steer relative to where the plane is now
+        hideTouchHint();
+      }, { passive: false });
+
+      document.addEventListener('touchmove', e => {
+        if (isUI(e.target) && T.id === null) return;
+        e.preventDefault();
+        if (T.twoFinger) T.twoFinger.moved = true;
+        if (T.id === null) return;
+        for (const t of e.changedTouches) {
+          if (t.identifier !== T.id) continue;
+          const dx = t.clientX - T.lastX, dy = t.clientY - T.lastY;
+          T.lastX = t.clientX; T.lastY = t.clientY;
+          T.moved = Math.max(T.moved, Math.hypot(t.clientX - T.startX, t.clientY - T.startY));
+          if (gameState !== 'playing') continue;
+          // Screen-right = world −x, screen-up = world +y. Full playfield (18 units) ≈ 75% of screen width, 55% of height.
+          T.tx = Math.max(-9,  Math.min(9,  T.tx - dx * 18 / (innerWidth  * 0.75)));
+          T.ty = Math.max(-8,  Math.min(10, T.ty - dy * 18 / (innerHeight * 0.55)));
+        }
+      }, { passive: false });
+
+      const endTouch = e => {
+        if (!isUI(e.target) || T.id !== null || T.twoFinger) e.preventDefault();
+        const now = Date.now();
+        for (const t of e.changedTouches) {
+          if (t.identifier !== T.id) continue;
+          const quick = (now - T.startT) < 250 && T.moved < 14;
+          T.id = null; T.active = false;
+          if (e.type === 'touchend' && quick && gameState === 'playing' && !T.twoFinger) {
+            // Double-tap → barrel roll toward the tapped side
+            if (now - T.lastTapT < 320 && barrelRoll === 0) {
+              barrelRoll = 42;
+              barrelDir  = t.clientX < innerWidth / 2 ? 1 : -1;   // same as ArrowLeft=1 / ArrowRight=-1
+              barrelRollDone = true;
+              checkAchievements();
+              T.lastTapT = 0;
+            } else {
+              T.lastTapT = now;
+            }
+          }
+        }
+        if (T.twoFinger && e.touches.length === 0) {
+          const tf = T.twoFinger; T.twoFinger = null;
+          if (e.type === 'touchend' && !tf.moved && Date.now() - tf.t < 350) {
+            if (gameState === 'playing') pauseGame();
+            else if (gameState === 'paused') resumeGame();
+          }
+        }
+      };
+      document.addEventListener('touchend',    endTouch, { passive: false });
+      document.addEventListener('touchcancel', endTouch, { passive: false });
+      // Block iOS pinch-zoom gestures too
+      ['gesturestart','gesturechange','gestureend'].forEach(g =>
+        document.addEventListener(g, e => e.preventDefault(), { passive: false }));
+      document.addEventListener('contextmenu', e => { if (body.classList.contains('touch')) e.preventDefault(); });
+    }
+
+    // Touch steering state: target position the plane glides toward while a finger is down
+    const touchSteer = { id: null, active: false, tx: 0, ty: 0, lastX: 0, lastY: 0, startX: 0, startY: 0,
+                         startT: 0, moved: 0, lastTapT: 0, twoFinger: null };
+    function showTouchHint() {
+      if (!document.body.classList.contains('touch')) return;
+      if (localStorage.getItem('flightTouchHintSeen')) return;
+      const h = document.getElementById('touchHint');
+      h.classList.add('show');
+      clearTimeout(showTouchHint._t);
+      showTouchHint._t = setTimeout(hideTouchHint, 6000);
+    }
+    function hideTouchHint() {
+      const h = document.getElementById('touchHint');
+      if (!h.classList.contains('show')) return;
+      h.classList.remove('show');
+      try { localStorage.setItem('flightTouchHintSeen', '1'); } catch (_) {}
     }
 
     // ── Game flow ──────────────────────────────────────────────────────────────
@@ -1154,6 +1289,8 @@
       document.getElementById('hud').style.display           = 'block';
       document.getElementById('instructions').style.display  = 'block';
       document.getElementById('touchControls').style.display = 'block';
+      document.body.classList.add('in-game');
+      showTouchHint();
     }
 
     function startGame()    { zenMode = false; _resetState(); _showGameUI(); gameState = 'playing'; initAudio(); startEngineSound(); startBeat(); refreshHUD(); }
@@ -1177,6 +1314,7 @@
       document.getElementById('hud').style.display           = 'none';
       document.getElementById('instructions').style.display  = 'none';
       document.getElementById('touchControls').style.display = 'none';
+      document.body.classList.remove('in-game');
       document.getElementById('startScreen').style.display   = 'block';
       document.getElementById('comboPopup').style.opacity    = '0';
       plane.position.set(0, 0, 0);
@@ -1192,6 +1330,7 @@
 
     function endGame() {
       gameState = 'gameover';
+      document.body.classList.remove('in-game'); touchSteer.active = false; touchSteer.id = null;
       stopEngineSound(); stopBeat();
       playGameOverSound();
       triggerShake(22, 0.8);
@@ -1692,6 +1831,18 @@
         if (keysDown['ArrowUp'])    { plane.position.y += ms*dirY; targetBankX =  0.18*dirY; movingV = true; }
         if (keysDown['ArrowDown'])  { plane.position.y -= ms*dirY; targetBankX = -0.18*dirY; movingV = true; }
         if (!movingV) targetBankX = 0;
+
+        // Touch steering: glide toward the finger-driven target (continuous, not one-shot)
+        if (touchSteer.active) {
+          const maxStep = 0.32;
+          const sx = Math.max(-maxStep, Math.min(maxStep, touchSteer.tx - plane.position.x));
+          const sy = Math.max(-maxStep, Math.min(maxStep, touchSteer.ty - plane.position.y));
+          plane.position.x += sx; plane.position.y += sy;
+          if (Math.abs(sx) > 0.01) { targetBankZ = -Math.min(1, Math.abs(sx) / 0.2) * Math.sign(sx) * 0.35; movingH = true; }
+          if (Math.abs(sy) > 0.01) { targetBankX =  Math.min(1, Math.abs(sy) / 0.2) * Math.sign(sy) * 0.18; movingV = true; }
+          if (!movingH) targetBankZ = 0;
+          if (!movingV) targetBankX = 0;
+        }
 
         plane.position.x = Math.max(-9, Math.min(9,  plane.position.x));
         plane.position.y = Math.max(-8, Math.min(10, plane.position.y));
